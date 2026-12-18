@@ -18,6 +18,7 @@ pipeline {
         VITAE_ENV_FILE = '/home/ninja/workspace/projects/vitae-forge/.env'
         TEXCOMPILER_ENV_FILE = '/home/ninja/.config/vitae-forge/texcompiler.env'
         TEXCOMPILER_DOCKER_NETWORK = 'texcompiler_default'
+        STATE_DIR = '/var/lib/jenkins/atlas-deploy-state'
     }
 
     stages {
@@ -30,9 +31,15 @@ pipeline {
                         returnStdout: true
                     ).trim()
 
-                    def previousSha = fileExists('.atlas-last-deployed-dev-sha')
-                        ? readFile('.atlas-last-deployed-dev-sha').trim()
-                        : ''
+                    def previousSha = sh(
+                        script: '''
+                            mkdir -p "$STATE_DIR"
+                            if [ -r "$STATE_DIR/vitae-forge-dev.sha" ]; then
+                              cat "$STATE_DIR/vitae-forge-dev.sha"
+                            fi
+                        ''',
+                        returnStdout: true
+                    ).trim()
 
                     env.DEPLOY_REQUIRED = previousSha == env.DEPLOY_SHA ? 'false' : 'true'
                     currentBuild.description = "dev ${env.DEPLOY_SHA.take(7)}"
@@ -142,9 +149,9 @@ pipeline {
                         if (env.OLD_IMAGE_ID?.trim()) {
                             echo('Deployment failed; restoring the previous Vitae Forge image.')
                             try {
-                                sh """
+                                sh '''
                                     set -euo pipefail
-                                    docker image tag '${env.OLD_IMAGE_ID}' vitae-forge-app
+                                    docker image tag "$OLD_IMAGE_ID" vitae-forge-app
                                     docker compose \
                                       --project-name vitae-forge \
                                       --project-directory "$WORKSPACE" \
@@ -152,7 +159,7 @@ pipeline {
                                       -f "$WORKSPACE/docker-compose.yml" \
                                       -f "$WORKSPACE/deploy/compose.atlas.yml" \
                                       up -d --no-build --force-recreate --wait
-                                """
+                                '''
                             } catch (rollbackError) {
                                 echo("Vitae Forge rollback also failed: ${rollbackError}")
                             }
@@ -168,10 +175,11 @@ pipeline {
                 expression { env.DEPLOY_REQUIRED == 'true' }
             }
             steps {
-                writeFile(
-                    file: '.atlas-last-deployed-dev-sha',
-                    text: "${env.DEPLOY_SHA}\n"
-                )
+                sh '''
+                    set -euo pipefail
+                    mkdir -p "$STATE_DIR"
+                    printf '%s\\n' "$DEPLOY_SHA" > "$STATE_DIR/vitae-forge-dev.sha"
+                '''
                 echo("Vitae Forge deployed successfully at ${env.DEPLOY_SHA}.")
             }
         }
