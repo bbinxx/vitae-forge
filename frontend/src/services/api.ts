@@ -65,7 +65,9 @@ export const api = {
   // Settings & Config
   getSettings: () => apiFetch<Setting>('/api/settings'),
   saveSettings: (data: Setting) => apiFetch<{ ok: boolean }>('/api/settings', { method: 'POST', body: JSON.stringify(data) }),
-  pickFolder: () => apiFetch<{ folder: string }>('/api/settings/pick-folder'),
+  listFolders: (path?: string) => apiFetch<{ path: string; parent: string | null; entries: { name: string; path: string }[] }>(
+    `/api/settings/browse-folder?path=${encodeURIComponent(path || '')}`
+  ),
   getConfig: () => apiFetch<any>('/get-config'),
   saveConfig: (data: any) => apiFetch<{ ok: boolean }>('/save-config', { method: 'POST', body: JSON.stringify(data) }),
   uploadSettingsPhoto: (file: File) => {

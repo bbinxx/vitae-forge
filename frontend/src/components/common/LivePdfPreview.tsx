@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useSettings } from '../../stores/settingsStore';
+import { useDeviceFolder } from '../../stores/deviceFolderStore';
+import { showToast } from './Toast';
 import { api, redirectToSignIn } from '../../services/api';
 
 interface LivePdfPreviewProps {
@@ -51,10 +53,11 @@ export default function LivePdfPreview({
   const [lastDuration, setLastDuration] = useState<number | null>(null);
   const isLoading = progress !== null;
   const [savingFolder, setSavingFolder] = useState(false);
+  const [savingDevice, setSavingDevice] = useState(false);
   const { settings } = useSettings();
+  const deviceFolder = useDeviceFolder();
   const [pdfUrl, setPdfUrl] = useState('');
   const [compileError, setCompileError] = useState('');
-  const [exportNotice, setExportNotice] = useState('');
   const [compiledInput, setCompiledInput] = useState('');
   const requestRef = useRef<AbortController | null>(null);
   const attemptedInitial = useRef(false);
@@ -85,27 +88,47 @@ export default function LivePdfPreview({
     const title = fileLabel?.trim() || [
       config?.role || config?.title || config?.job_title || config?.role_title,
       config?.company || config?.company_name || config?.name,
-    ].filter(Boolean).join('_');
-    const suffix = previewType === 'cover_letter' ? 'COVER_LETTER' : '';
-    const stem = [prefix, title, suffix].filter(Boolean).join('_')
+    ].filter(Boolean).join('-');
+    const suffix = previewType === 'cover_letter' ? 'COVER-LETTER' : '';
+    const stem = [prefix, title, suffix].filter(Boolean).join('-')
       .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-zA-Z0-9_-]+/g, '_')
-      .replace(/_+/g, '_').replace(/^_+|_+$/g, '').toUpperCase();
+      .replace(/[^a-zA-Z0-9_-]+/g, '-')
+      .replace(/[-_]{2,}/g, '-')
+      .replace(/^[-_]+|[-_]+$/g, '').toUpperCase();
     return { config, filename: `${stem || 'RESUME'}.pdf` };
   };
 
   const handleSaveToExportFolder = async () => {
     if (savingFolder || isLoading || !canCompile || !jsonPayload) return;
-    setExportNotice('');
     setSavingFolder(true);
     try {
       const { config, filename } = getDownloadName();
       const { path } = await api.exportPdfLocal(config, filename, previewType, localIncludePhoto);
-      setExportNotice(`PDF saved to the server folder at ${path}.`);
+      showToast(`PDF saved to the server folder at ${path}.`, 'success');
     } catch (error) {
-      setExportNotice('Could not save the PDF to the server folder. ' + (error as Error).message);
+      showToast('Could not save the PDF to the server folder. ' + (error as Error).message, 'error', 6000);
     } finally {
       setSavingFolder(false);
+    }
+  };
+
+  const handleSaveToDeviceFolder = async () => {
+    if (savingDevice || isLoading || !canCompile || !jsonPayload || !deviceFolder.name) return;
+    setSavingDevice(true);
+    try {
+      const { filename } = getDownloadName();
+      const url = compiledInput === compileInput && pdfUrl ? pdfUrl : await handleCompile();
+      if (!url) {
+        showToast('Compile the PDF before saving it to this device.', 'error', 6000);
+        return;
+      }
+      const blob = await (await fetch(url)).blob();
+      await deviceFolder.writePdf(filename, blob);
+      showToast(`PDF saved to "${deviceFolder.name}" on this device.`, 'success');
+    } catch (error) {
+      showToast('Could not save the PDF to this device folder. ' + (error as Error).message, 'error', 6000);
+    } finally {
+      setSavingDevice(false);
     }
   };
 
@@ -117,6 +140,7 @@ export default function LivePdfPreview({
     setProgress({ startedAt, receiving: false });
     setLastDuration(null);
     setCompileError('');
+    let succeeded = false;
     try {
       const body = JSON.parse(compileInput);
       if (typeof body.config === 'string') body.config = JSON.parse(body.config);
@@ -164,6 +188,7 @@ export default function LivePdfPreview({
       const url = URL.createObjectURL(blob);
       setPdfUrl(url);
       setCompiledInput(compileInput);
+      succeeded = true;
       return url;
     } catch (error) {
       if (!controller.signal.aborted) setCompileError((error as Error).message);
@@ -171,15 +196,18 @@ export default function LivePdfPreview({
       if (requestRef.current === controller) {
         requestRef.current = null;
         setProgress(null);
-        setLastDuration(performance.now() - startedAt);
+        const duration = performance.now() - startedAt;
+        setLastDuration(duration);
+        if (succeeded) {
+          showToast(`PDF ready in ${formatElapsed(duration)}.`, 'info', 3500);
+        }
       }
     }
     return undefined;
   }, [canCompile, compileInput, jsonPayload, savingFolder]);
 
   const handleDownload = async () => {
-    if (!canCompile || !jsonPayload || requestRef.current || savingFolder) return;
-    setExportNotice('');
+    if (!canCompile || !jsonPayload || requestRef.current || savingFolder || savingDevice) return;
     try {
       const { filename } = getDownloadName();
       const url = compiledInput === compileInput && pdfUrl ? pdfUrl : await handleCompile();
@@ -190,9 +218,9 @@ export default function LivePdfPreview({
       document.body.append(link);
       link.click();
       link.remove();
-      setExportNotice(`Download started for ${filename}.`);
+      showToast(`Download started for ${filename}.`, 'success');
     } catch (error) {
-      setExportNotice('Could not download the PDF. ' + (error as Error).message);
+      showToast('Could not download the PDF. ' + (error as Error).message, 'error', 6000);
     }
   };
 
@@ -323,16 +351,22 @@ export default function LivePdfPreview({
           <button 
             className="btn btn-primary btn-sm"
             onClick={handleDownload}
-            disabled={!canCompile || isLoading || savingFolder || !jsonPayload}
+            disabled={!canCompile || isLoading || savingFolder || savingDevice || !jsonPayload}
             style={{ padding: '4px 10px', fontSize: '10px', display: 'flex', alignItems: 'center', gap: '3px' }}
-            title="Download PDF to this device"
+            title="Download the PDF to this device"
           >
-            <span className="material-symbols-outlined" style={{ fontSize: '12px' }}>save</span> Save PDF
+            <span className="material-symbols-outlined" style={{ fontSize: '12px' }}>download</span> Download PDF
           </button>
-          {settings.export_folder && (
-            <button className="btn btn-secondary btn-sm" onClick={handleSaveToExportFolder}
-              disabled={!canCompile || isLoading || savingFolder || !jsonPayload}>
-              {savingFolder ? 'Saving to server…' : 'Save to server folder'}
+          {(deviceFolder.name || settings.export_folder) && (
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={deviceFolder.name ? handleSaveToDeviceFolder : handleSaveToExportFolder}
+              disabled={!canCompile || isLoading || savingFolder || savingDevice || !jsonPayload}
+              title={deviceFolder.name
+                ? `Save the PDF into "${deviceFolder.name}" on this device`
+                : `Save the PDF into the server folder ${settings.export_folder}`}
+            >
+              {savingFolder || savingDevice ? 'Saving…' : 'Save to selected folder'}
             </button>
           )}
         </div>
@@ -368,11 +402,6 @@ export default function LivePdfPreview({
           />
         )}
       </div>
-
-      {!isLoading && !compileError && lastDuration !== null && (
-        <p className="editor-notice" role="status">PDF ready in {formatElapsed(lastDuration)}</p>
-      )}
-      {exportNotice && <p className="editor-notice" role="status">{exportNotice}</p>}
     </div>
   );
 }

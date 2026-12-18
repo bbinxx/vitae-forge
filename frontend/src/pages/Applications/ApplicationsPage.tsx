@@ -6,6 +6,16 @@ import { Application } from '../../types';
 import LoadingState from '../../components/common/LoadingState';
 import JsonEditor from '../../components/common/JsonEditor';
 import LivePdfPreview from '../../components/common/LivePdfPreview';
+import FolderPickerModal from '../../components/common/FolderPickerModal';
+import DeviceFolderPicker from '../../components/common/DeviceFolderPicker';
+
+const buildPdfName = (...parts: (string | null | undefined)[]) =>
+  parts.filter(Boolean).join('-')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/[-_]{2,}/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '')
+    .toUpperCase();
 import SectionToggleBar from '../../components/SectionToggleBar';
 
 export default function ApplicationsPage() {
@@ -58,6 +68,7 @@ export default function ApplicationsPage() {
 
   // Studio PDF Settings modal states
   const [showStudioSettings, setShowStudioSettings] = useState(false);
+  const [showFolderPicker, setShowFolderPicker] = useState(false);
   const [settingPrefix, setSettingPrefix] = useState('RESUME-');
   const [settingFolder, setSettingFolder] = useState('');
   const [settingSheetsUrl, setSettingSheetsUrl] = useState('');
@@ -98,17 +109,6 @@ export default function ApplicationsPage() {
       setSettingSheetsUrl(s.google_sheets_webhook_url || '');
     } catch {}
     setShowStudioSettings(true);
-  };
-
-  const handlePickFolder = async () => {
-    try {
-      const data = await api.pickFolder();
-      if (data.folder) {
-        setSettingFolder(data.folder);
-      }
-    } catch (e) {
-      console.error(e);
-    }
   };
 
   const handleSaveStudioSettings = async () => {
@@ -176,13 +176,8 @@ export default function ApplicationsPage() {
     const rawPrefix = (settings.file_name_prefix || 'RESUME').replace(/[-_\s]+$/, '');
     const finalCompany = studioCompany.trim() || jsonData?.company || jsonData?.name || 'COMPANY';
     const finalRole = studioRole.trim() || jsonData?.role || jsonData?.title || 'ROLE';
-    const parts = [rawPrefix, finalRole, finalCompany].filter(Boolean);
-    const pdfName = parts.join('_')
-      .replace(/\s+/g, '_')
-      .replace(/[^a-zA-Z0-9_-]/g, '')
-      .replace(/_+/g, '_')
-      .replace(/^_|_$/g, '')
-      .toUpperCase() + '.PDF';
+    const parts = [rawPrefix, finalRole, finalCompany];
+    const pdfName = buildPdfName(...parts) + '.PDF';
 
     navigator.clipboard.writeText(pdfName);
     alert(`Copied PDF filename to clipboard:\n${pdfName}`);
@@ -221,13 +216,8 @@ export default function ApplicationsPage() {
       const settings = settingsStore.getSettings();
       if (settings && settings.export_folder) {
         const rawPrefix = (settings.file_name_prefix || 'RESUME').replace(/[-_\s]+$/, '');
-        const parts = [rawPrefix, finalRole, finalCompany].filter(Boolean);
-        const pdfName = parts.join('_')
-          .replace(/\s+/g, '_')
-          .replace(/[^a-zA-Z0-9_-]/g, '')
-          .replace(/_+/g, '_')
-          .replace(/^_|_$/g, '')
-          .toUpperCase();
+        const parts = [rawPrefix, finalRole, finalCompany];
+        const pdfName = buildPdfName(...parts);
 
         api.exportPdfLocal(jsonData, pdfName, previewType, includePhoto).catch(err => {
           console.warn('Local export folder save notice:', err.message);
@@ -775,7 +765,7 @@ export default function ApplicationsPage() {
                 <LivePdfPreview
                   jsonPayload={jsonData}
                   canCompile={jsonValid}
-                  fileLabel={[studioRole.trim(), studioCompany.trim()].filter(Boolean).join('_')}
+                  fileLabel={[studioRole.trim(), studioCompany.trim()].filter(Boolean).join('-')}
                   previewType={previewType}
                   includePhoto={includePhoto}
                   onToggleType={setPreviewType}
@@ -832,12 +822,14 @@ export default function ApplicationsPage() {
                     onChange={e => setSettingFolder(e.target.value)}
                     style={{ flex: 1 }}
                   />
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={handlePickFolder}>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowFolderPicker(true)}>
                     Pick...
                   </button>
                 </div>
                 <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Local folder path on system where PDFs are saved.</span>
               </div>
+
+              <DeviceFolderPicker compact />
 
               <div>
                 <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: '4px' }}>Google Apps Script Webhook URL</label>
@@ -859,6 +851,13 @@ export default function ApplicationsPage() {
           </div>
         </div>
       )}
+
+      <FolderPickerModal
+        open={showFolderPicker}
+        initialPath={settingFolder}
+        onSelect={setSettingFolder}
+        onClose={() => setShowFolderPicker(false)}
+      />
     </div>
   );
 }

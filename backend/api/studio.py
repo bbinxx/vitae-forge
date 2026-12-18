@@ -282,23 +282,45 @@ def get_settings_photo_url(request: Request):
     except Exception as e:
         raise HTTPException(500, str(e))
 
-@router.get("/api/settings/pick-folder")
-def pick_folder_route():
-    import subprocess
+@router.get("/api/settings/browse-folder")
+def browse_folder_route(request: Request, path: str = ""):
+    """List directories on the application host for the export folder picker."""
+    get_user_id(request)
+
+    if path:
+        target = Path(path).expanduser()
+    else:
+        try:
+            target = Path.home()
+        except RuntimeError:
+            target = Path("/")
+        if not target.is_dir():
+            target = Path("/")
+
     try:
-        # Use zenity to open a directory selection dialog on the host (since run.sh is native Linux)
-        result = subprocess.run(
-            ["zenity", "--file-selection", "--directory", "--title=Select Export Folder"],
-            capture_output=True, text=True
+        target = target.resolve()
+    except OSError:
+        raise HTTPException(400, "Invalid folder path")
+
+    if not target.is_dir():
+        raise HTTPException(400, "Not a folder")
+
+    try:
+        entries = sorted(
+            (entry for entry in target.iterdir() if entry.is_dir()),
+            key=lambda entry: entry.name.lower(),
         )
-        if result.returncode == 0:
-            folder_path = result.stdout.strip()
-            return {"folder": folder_path}
-        else:
-            return {"folder": None}
-    except Exception as e:
-        print(f"Failed to open folder picker: {e}")
-        return {"folder": None}
+    except PermissionError:
+        raise HTTPException(403, "Permission denied reading this folder")
+    except OSError:
+        raise HTTPException(400, "Unable to read this folder")
+
+    parent = target.parent
+    return {
+        "path": str(target),
+        "parent": str(parent) if parent != target else None,
+        "entries": [{"name": entry.name, "path": str(entry)} for entry in entries],
+    }
 
 @router.post("/api/export-pdf-local")
 async def export_pdf_local_route(request: Request):
