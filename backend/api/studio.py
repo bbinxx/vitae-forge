@@ -21,7 +21,7 @@ from backend.core.config import (
     TEMPLATE_PLAIN, TEMPLATE_PHOTO, TEMPLATE_COVER_LETTER,
 )
 from backend.core.upload import list_r2_objects, upload_pdf, get_r2_client, BUCKET
-from backend.core.deps import get_user_id, get_optional_user_id
+from backend.core.deps import get_user_id, get_optional_user_id, require_user_id
 
 from backend.db import db
 from backend.services.resume_service import get_full_config, save_full_config, merge_personal
@@ -285,7 +285,7 @@ def get_settings_photo_url(request: Request):
 @router.get("/api/settings/browse-folder")
 def browse_folder_route(request: Request, path: str = ""):
     """List directories on the application host for the export folder picker."""
-    get_user_id(request)
+    require_user_id(request)
 
     if path:
         target = Path(path).expanduser()
