@@ -1,10 +1,11 @@
 # Apply with: docker compose -f docker-compose.yml -f deploy/compose.atlas.yml up -d
 # Uses the existing TexCompiler network and alias. Does not modify its service.
+# .env is the only environment file; it carries TEXCOMPILER_URL and
+# TEXCOMPILER_API_TOKEN alongside the rest of the runtime settings.
 services:
   app:
     env_file:
       - .env
-      - ${TEXCOMPILER_ENV_FILE:-/home/ninja/.config/vitae-forge/texcompiler.env}
     networks:
       - default
       - texcompiler
