@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Pick an export folder on the user's device from the browser (File System
+  Access API), remember it in the browser, and write previewed PDFs into it
+  without a server round trip.
+- Replace the server-side Zenity folder dialog with an in-app export folder
+  browser so Browse and Pick work in Docker and headless deployments.
 - Add bookmarkable workspace URLs, safe return paths after sign-in, and
   cross-tab session checks. Fix registration and enforce unique usernames in
   PostgreSQL.

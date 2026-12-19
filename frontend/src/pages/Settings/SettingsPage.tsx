@@ -2,12 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { useSettings, settingsStore } from '../../stores/settingsStore';
 import { api } from '../../services/api';
 import LoadingState from '../../components/common/LoadingState';
+import FolderPickerModal from '../../components/common/FolderPickerModal';
+import DeviceFolderPicker from '../../components/common/DeviceFolderPicker';
 import { Setting } from '../../types';
 
 export default function SettingsPage() {
   const { settings, loading, saveSettings } = useSettings();
   const [prefix, setPrefix] = useState('');
   const [folder, setFolder] = useState('');
+  const [showFolderPicker, setShowFolderPicker] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light' | 'system'>('system');
   const [density, setDensity] = useState<'compact' | 'comfortable'>('comfortable');
   const [sheetsUrl, setSheetsUrl] = useState('');
@@ -112,17 +115,6 @@ export default function SettingsPage() {
       alert('Failed to save settings: ' + err.message);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handlePickFolder = async () => {
-    try {
-      const res = await api.pickFolder();
-      if (res && res.folder) {
-        setFolder(res.folder);
-      }
-    } catch (err) {
-      console.error('Folder picker error:', err);
     }
   };
 
@@ -262,11 +254,13 @@ export default function SettingsPage() {
                 onChange={e => setFolder(e.target.value)}
                 placeholder="/home/user/Documents"
               />
-              <button type="button" className="btn btn-secondary" onClick={handlePickFolder}>
+              <button type="button" className="btn btn-secondary" onClick={() => setShowFolderPicker(true)}>
                 Browse
               </button>
             </div>
           </div>
+
+          <DeviceFolderPicker />
         </div>
 
         {/* Google Sheets Sync Card */}
@@ -397,6 +391,13 @@ export default function SettingsPage() {
           </button>
         </div>
       </form>
+
+      <FolderPickerModal
+        open={showFolderPicker}
+        initialPath={folder}
+        onSelect={setFolder}
+        onClose={() => setShowFolderPicker(false)}
+      />
     </div>
   );
 }

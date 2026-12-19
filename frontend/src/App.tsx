@@ -3,6 +3,7 @@ import Shell from './components/layout/Shell';
 import ApplicationsPage from './pages/Applications/ApplicationsPage';
 import LoginPage from './pages/LoginPage';
 import LoadingState from './components/common/LoadingState';
+import { ToastHost } from './components/common/Toast';
 import { applicationStore } from './stores/applicationStore';
 import { resumeStore } from './stores/resumeStore';
 import { apiFetch, clearStoredSession } from './services/api';
@@ -142,14 +143,17 @@ export default function App() {
   }
 
   return (
-    <Shell activeTab={activeTab} setActiveTab={navigateWorkspace} user={user} onSignOut={handleSignOut}>
-      {sessionError && <p role="alert">{sessionError}</p>}
-      {(activeTab === 'applications') && <ApplicationsPage />}
-      <Suspense fallback={<LoadingState label="Opening workspace screen…" skeleton />}>
-        {activeTab === 'saved-resumes' && <SavedResumesPage />}
-        {activeTab === 'templates' && <TemplatesPage />}
-        {activeTab === 'settings' && <SettingsPage />}
-      </Suspense>
-    </Shell>
+    <>
+      <Shell activeTab={activeTab} setActiveTab={navigateWorkspace} user={user} onSignOut={handleSignOut}>
+        {sessionError && <p role="alert">{sessionError}</p>}
+        {(activeTab === 'applications') && <ApplicationsPage />}
+        <Suspense fallback={<LoadingState label="Opening workspace screen…" skeleton />}>
+          {activeTab === 'saved-resumes' && <SavedResumesPage />}
+          {activeTab === 'templates' && <TemplatesPage />}
+          {activeTab === 'settings' && <SettingsPage />}
+        </Suspense>
+      </Shell>
+      <ToastHost />
+    </>
   );
 }
