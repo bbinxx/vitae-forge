@@ -10,6 +10,11 @@ services:
     environment:
       PORT: "5050"
       DATABASE_URL: "${DATABASE_URL:?Set DATABASE_URL in .env}"
+      # Resolved from the environment running Compose (for example a CI job's
+      # configuration) first, then from .env, so a job-provided value reaches
+      # the container instead of stopping at interpolation.
+      TEXCOMPILER_URL: "${TEXCOMPILER_URL:-}"
+      TEXCOMPILER_API_TOKEN: "${TEXCOMPILER_API_TOKEN:-}"
     volumes:
       - uploads:/app/assets
     init: true

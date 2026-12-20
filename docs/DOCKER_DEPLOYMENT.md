@@ -28,9 +28,12 @@ existing account IDs and password hashes.
 
 Set `TEXCOMPILER_URL` to the base URL reachable from the backend container
 and `TEXCOMPILER_API_TOKEN` to the service token. Keep the token in server-side
-runtime configuration. The Atlas overlay joins the existing compiler network
-and loads an additional environment file. Use `TEXCOMPILER_DOCKER_NETWORK` and
-`TEXCOMPILER_ENV_FILE` to override its defaults.
+runtime configuration. Both values are read from the environment that runs
+Compose first — a CI job can supply them from its configuration — and fall back
+to `.env`, so a job-provided value reaches the container. The Atlas overlay
+joins the existing compiler network; point `TEXCOMPILER_URL` at an address
+reachable from that network and use `TEXCOMPILER_DOCKER_NETWORK` to override
+the default network name.
 
 Copy [`.env.example`](../.env.example) to `.env` for a fresh installation,
 restrict its permissions, and fill in the runtime values.
