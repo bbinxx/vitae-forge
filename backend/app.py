@@ -168,16 +168,32 @@ async def cookie_auth_middleware(request: Request, call_next):
 
 # ── Static File Mounts ─────────────────────────────────────────────────────────
 
-DIST_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/pdf", StaticFiles(directory=str(DIST_DIR)), name="pdf")
+def _ensure_dir(path: Path) -> bool:
+    """Return True when *path* is available as a directory.
 
-ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/user-assets", StaticFiles(directory=str(ASSETS_DIR)), name="user_assets")
+    Creation is best-effort: read-only deployment filesystems (such as
+    Vercel Functions, where only /tmp is writable) reject directories that
+    are not part of the deployed bundle, and a failed mount would otherwise
+    crash the app at import time.
+    """
+    if path.is_dir():
+        return True
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        return True
+    except OSError:
+        return False
+
+if _ensure_dir(DIST_DIR):
+    app.mount("/pdf", StaticFiles(directory=str(DIST_DIR)), name="pdf")
+
+if _ensure_dir(ASSETS_DIR):
+    app.mount("/user-assets", StaticFiles(directory=str(ASSETS_DIR)), name="user_assets")
 
 _REACT_DIST_DIR = ROOT / "frontend" / "dist"
 _REACT_ASSETS_DIR = _REACT_DIST_DIR / "assets"
-_REACT_ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/assets", StaticFiles(directory=str(_REACT_ASSETS_DIR)), name="react_assets")
+if _ensure_dir(_REACT_ASSETS_DIR):
+    app.mount("/assets", StaticFiles(directory=str(_REACT_ASSETS_DIR)), name="react_assets")
 
 # ── Router Registrations ───────────────────────────────────────────────────────
 

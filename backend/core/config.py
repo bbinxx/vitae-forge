@@ -93,6 +93,14 @@ TEMPLATE_COVER_LETTER = TEX_DIR / "cover_letter.tex"
 
 
 def ensure_dirs() -> None:
-    """Ensure all required output directories exist."""
+    """Ensure all required output directories exist.
+
+    Best-effort on read-only deployment filesystems (for example Vercel
+    Functions, where only /tmp is writable): directories that cannot be
+    created are skipped and callers fall back to read-only behaviour.
+    """
     for d in (DIST_DIR, ASSETS_DIR):
-        d.mkdir(parents=True, exist_ok=True)
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
