@@ -1,0 +1,12 @@
+# Keep secrets and local artifacts out of Vercel deployments.
+# (Git-based deployments already exclude .gitignore'd files; this covers
+# `vercel` CLI uploads explicitly.)
+.env
+venv/
+node_modules/
+frontend/node_modules/
+frontend/dist/
+logs/
+.pytest_cache/
+__pycache__/
+*.pyc

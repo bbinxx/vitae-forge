@@ -39,6 +39,8 @@ vitae_forge/
 ├── prompts/                  # AI ATS prompt generator guidelines (ATS_Prompt.md)
 ├── Dockerfile                # Production multi-stage Docker build
 ├── render.yaml               # Render Cloud deployment blueprint
+├── pyproject.toml            # Vercel deployment config (FastAPI entrypoint + build)
+├── scripts/deploy/           # Deployment scripts (Vercel)
 └── requirements.txt          # Python dependencies
 ```
 
@@ -151,6 +153,17 @@ Use the included `render.yaml` blueprint and supply `DATABASE_URL`,
 `TEXCOMPILER_URL`, `TEXCOMPILER_API_TOKEN`, and a stable `JWT_SECRET`.
 Authentication is enabled by default. See [Docker deployment](docs/DOCKER_DEPLOYMENT.md)
 for configuration and verification.
+
+### Vercel Deployment
+The full app (FastAPI + React SPA) can also run as a single Vercel Function:
+
+```bash
+./scripts/deploy/deploy-vercel.sh
+```
+
+The script checks the CLI, syncs environment variables from `.env`, and runs
+`vercel deploy --prod`. See [Vercel deployment](docs/VERCEL_DEPLOYMENT.md) for
+setup, routing behaviour, and platform limitations.
 
 ---
 

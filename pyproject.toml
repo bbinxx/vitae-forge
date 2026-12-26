@@ -1,0 +1,15 @@
+# ── Vercel deployment configuration ───────────────────────────────────────────
+# Deploys the full application (FastAPI + React SPA) as a single Vercel Function.
+# See https://vercel.com/docs/frameworks/backend/fastapi and
+# docs/VERCEL_DEPLOYMENT.md for details.
+
+[tool.vercel]
+# FastAPI ASGI entrypoint (module path relative to the repository root).
+entrypoint = "backend.app:app"
+
+# Runs after Python dependencies are installed and before the function is
+# deployed: builds the React SPA into frontend/dist so the FastAPI app can
+# serve it from the function bundle. A Build Command set in the Vercel
+# project settings overrides this script — leave it empty to use this one.
+[tool.vercel.scripts]
+build = "cd frontend && npm ci --no-audit --no-fund && npm run build"
