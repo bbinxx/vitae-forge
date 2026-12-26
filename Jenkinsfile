@@ -1,241 +1,107 @@
-// Vitae Forge deployment pipeline.
-//
-// Configure the Jenkins job as "Pipeline script from SCM" with this file at the
-// repository root. skipDefaultCheckout keeps this pipeline's own clone stage
-// authoritative: it fetches into APP_DIR, where the Compose project lives.
-//
-// Runtime configuration comes from the "vitae" file credential (installed as
-// .env, mode 600). TEXCOMPILER_URL and TEXCOMPILER_API_TOKEN belong in that
-// file; a job-level environment variable overrides it when needed because the
-// Compose files resolve those keys from the job environment first.
 pipeline {
     agent any
 
     options {
         timestamps()
         disableConcurrentBuilds()
-        skipDefaultCheckout(true)
         timeout(time: 45, unit: 'MINUTES')
-        buildDiscarder(logRotator(numToKeepStr: '20'))
+        buildDiscarder(logRotator(numToKeepStr: '15'))
+    }
+
+    parameters {
+        string(
+            name: 'ENV_FILE',
+            defaultValue: '.env',
+            description: 'Path to the .env file on the Jenkins agent (keep it outside the workspace so cleanups do not wipe it).'
+        )
+        booleanParam(
+            name: 'RUN_TEX_VERIFY',
+            defaultValue: false,
+            description: 'Compile a test document through TexCompiler after deploy.'
+        )
     }
 
     environment {
-        REPO_URL = 'https://github.com/bbinxx/vitae-forge.git'
-        BRANCH = 'main'
-        APP_DIR = '/home/ninja/workspace/applications/vitae-forge'
-        COMPOSE_PROJECT = 'vitae-forge'
-        // Optional end-to-end check: add RUN_TEX_VERIFY=true to the job's
-        // environment to compile a synthetic document through TexCompiler
-        // after the deploy. Leave it unset unless TEXCOMPILER_URL is
-        // configured in .env.
+        COMPOSE_PROJECT_NAME = 'vitae-forge'
+        VITAE_ENV_FILE       = "${params.ENV_FILE}"
     }
 
     stages {
-
-        stage('Clone Repository') {
+        stage('Preflight') {
             steps {
-                echo 'Cloning or updating Vitae Forge...'
-
                 sh '''
-                    set -e
-
-                    mkdir -p "$(dirname "$APP_DIR")"
-
-                    if [ -d "$APP_DIR/.git" ]; then
-                        echo "Repository exists. Updating..."
-
-                        git -c safe.directory="$APP_DIR" \
-                            -C "$APP_DIR" fetch origin "$BRANCH"
-
-                        git -c safe.directory="$APP_DIR" \
-                            -C "$APP_DIR" reset --hard "origin/$BRANCH"
-                    else
-                        echo "Cloning repository..."
-
-                        git clone \
-                            --branch "$BRANCH" \
-                            "$REPO_URL" \
-                            "$APP_DIR"
+                    set -eu
+                    if [ ! -f "$VITAE_ENV_FILE" ]; then
+                      echo "Missing env file: $VITAE_ENV_FILE"
+                      exit 1
                     fi
-
-                    echo "Current commit:"
-                    git -C "$APP_DIR" log -1 --oneline
+                    if [ ! -r "$VITAE_ENV_FILE" ]; then
+                      echo "Permission denied reading env file: $VITAE_ENV_FILE"
+                      echo "Host fix: sudo chown ninja:jenkins '$VITAE_ENV_FILE' && sudo chmod 640 '$VITAE_ENV_FILE'"
+                      exit 1
+                    fi
+                    docker compose --env-file "$VITAE_ENV_FILE" config --quiet
                 '''
             }
         }
 
-        stage('Deploy Application') {
+        stage('Build & Deploy') {
             steps {
-                dir("${APP_DIR}") {
-
-                    withCredentials([
-                        file(
-                            credentialsId: 'vitae',
-                            variable: 'ENV_FILE'
-                        )
-                    ]) {
-                        echo 'Deploying Vitae Forge...'
-
-                        sh '''
-                            set -e
-
-                            echo "Installing environment file..."
-                            install -m 600 "$ENV_FILE" .env
-
-                            # Fail fast on a broken Compose configuration
-                            # (missing env file, bad interpolation) before any
-                            # container is touched.
-                            echo "Validating Compose configuration..."
-                            docker compose \
-                                -p "$COMPOSE_PROJECT" \
-                                -f docker-compose.yml \
-                                -f deploy/compose.atlas.yml \
-                                config --quiet
-
-                            echo "Building and starting containers..."
-                            docker compose \
-                                -p "$COMPOSE_PROJECT" \
-                                -f docker-compose.yml \
-                                -f deploy/compose.atlas.yml \
-                                up -d --build
-
-                            echo "Waiting for the app container to become healthy..."
-                            status="unknown"
-                            i=0
-                            while [ "$i" -lt 60 ]; do
-                                cid="$(docker compose \
-                                    -p "$COMPOSE_PROJECT" \
-                                    -f docker-compose.yml \
-                                    -f deploy/compose.atlas.yml \
-                                    ps -q app || true)"
-                                if [ -n "$cid" ]; then
-                                    status="$(docker inspect \
-                                        -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
-                                        "$cid" 2>/dev/null || echo unknown)"
-                                else
-                                    status="missing"
-                                fi
-
-                                case "$status" in
-                                    healthy)
-                                        echo "App is healthy."
-                                        break
-                                        ;;
-                                    exited|dead|missing)
-                                        echo "App container is not viable (status: $status)."
-                                        docker compose \
-                                            -p "$COMPOSE_PROJECT" \
-                                            -f docker-compose.yml \
-                                            -f deploy/compose.atlas.yml \
-                                            ps -a || true
-                                        docker compose \
-                                            -p "$COMPOSE_PROJECT" \
-                                            -f docker-compose.yml \
-                                            -f deploy/compose.atlas.yml \
-                                            logs --tail=100 app || true
-                                        exit 1
-                                        ;;
-                                esac
-
-                                i=$((i + 1))
-                                sleep 5
-                            done
-
-                            if [ "$status" != "healthy" ]; then
-                                echo "Timed out waiting for app health (last status: $status)."
-                                docker compose \
-                                    -p "$COMPOSE_PROJECT" \
-                                    -f docker-compose.yml \
-                                    -f deploy/compose.atlas.yml \
-                                    ps -a || true
-                                docker compose \
-                                    -p "$COMPOSE_PROJECT" \
-                                    -f docker-compose.yml \
-                                    -f deploy/compose.atlas.yml \
-                                    logs --tail=100 app || true
-                                exit 1
-                            fi
-
-                            echo "Deployment command completed."
-                        '''
-                    }
-                }
+                sh 'docker compose --env-file "$VITAE_ENV_FILE" up -d --build --force-recreate'
             }
         }
 
-        stage('Deployment Status') {
+        stage('Verify') {
             steps {
-                dir("${APP_DIR}") {
-                    echo 'Checking container status...'
+                sh '''
+                    set -eu
+                    cid="$(docker compose --env-file "$VITAE_ENV_FILE" ps -q app)"
+                    test -n "$cid" || { echo "app container not found"; exit 1; }
 
-                    sh '''
-                        set -e
-
-                        docker compose \
-                            -p "$COMPOSE_PROJECT" \
-                            -f docker-compose.yml \
-                            -f deploy/compose.atlas.yml \
-                            ps
-
-                        cid="$(docker compose \
-                            -p "$COMPOSE_PROJECT" \
-                            -f docker-compose.yml \
-                            -f deploy/compose.atlas.yml \
-                            ps -q app)"
-
-                        state="$(docker inspect -f '{{.State.Status}}' "$cid")"
-                        if [ "$state" != "running" ]; then
-                            echo "app container state is '$state', expected 'running'."
-                            exit 1
-                        fi
-
-                        echo "app container is running."
-                    '''
-                }
+                    for attempt in $(seq 1 60); do
+                      status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || echo unknown)"
+                      case "$status" in
+                        healthy)
+                          echo "App is healthy."
+                          docker compose --env-file "$VITAE_ENV_FILE" ps
+                          exit 0
+                          ;;
+                        exited|dead)
+                          echo "App container failed (status: $status)."
+                          exit 1
+                          ;;
+                      esac
+                      sleep 3
+                    done
+                    echo "Timed out waiting for app health (last status: $status)."
+                    exit 1
+                '''
             }
         }
 
         stage('Verify TexCompiler') {
             when {
-                expression { env.RUN_TEX_VERIFY == 'true' }
+                expression { params.RUN_TEX_VERIFY }
             }
             steps {
-                dir("${APP_DIR}") {
-                    echo 'Running TexCompiler integration verification...'
-
-                    sh '''
-                        set -e
-
-                        docker compose \
-                            -p "$COMPOSE_PROJECT" \
-                            -f docker-compose.yml \
-                            -f deploy/compose.atlas.yml \
-                            exec -T -e EXPECT_NO_TEX=1 app python - \
-                            < scripts/verify-texcompiler.py
-                    '''
-                }
+                sh '''
+                    set -eu
+                    docker compose --env-file "$VITAE_ENV_FILE" exec -T -e EXPECT_NO_TEX=1 app python - \
+                      < scripts/verify-texcompiler.py
+                '''
             }
         }
     }
 
     post {
-        success {
-            echo 'Vitae Forge deployment completed successfully!'
-        }
-
         failure {
-            echo 'Deployment failed. Check the Jenkins Console Output.'
-
-            // Best-effort diagnostics; never mask the original failure.
-            sh '''
-                cd "$APP_DIR" 2>/dev/null || exit 0
-                docker compose -p "$COMPOSE_PROJECT" ps -a || true
-                docker compose -p "$COMPOSE_PROJECT" logs --tail=100 app || true
-            '''
-        }
-
-        always {
-            echo 'Pipeline execution finished.'
+            script {
+                try {
+                    sh 'docker compose --env-file "$VITAE_ENV_FILE" ps -a; docker compose --env-file "$VITAE_ENV_FILE" logs --tail 100 app'
+                } catch (err) {
+                    echo "Diagnostics skipped: ${err.message}"
+                }
+            }
         }
     }
 }

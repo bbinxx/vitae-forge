@@ -3,18 +3,12 @@ services:
     build:
       context: .
       target: runtime
-    ports:
-      - "${HOST_PORT:-5050}:5050"
+    network_mode: host
     env_file:
-      - .env
+      - "${VITAE_ENV_FILE:-.env}"
     environment:
-      PORT: "5050"
-      DATABASE_URL: "${DATABASE_URL:?Set DATABASE_URL in .env}"
-      # Resolved from the environment running Compose (for example a CI job's
-      # configuration) first, then from .env, so a job-provided value reaches
-      # the container instead of stopping at interpolation.
-      TEXCOMPILER_URL: "${TEXCOMPILER_URL:-}"
-      TEXCOMPILER_API_TOKEN: "${TEXCOMPILER_API_TOKEN:-}"
+      PORT: "${HOST_PORT:-1002}"
+      DATABASE_URL: "${DATABASE_URL:?DATABASE_URL must be set in ENV_FILE}"
     volumes:
       - uploads:/app/assets
     init: true
